@@ -17824,6 +17824,15 @@ local head = character:FindFirstChild("Head") or character:FindFirstChild("Camer
 headCache[character] = head
 return head
 end
+local rootCache = setmetatable({}, { __mode = "k" })
+local function getCharacterRoot(character)
+if not character then return nil end
+local cached = rootCache[character]
+if cached ~= nil and cached.Parent == character then return cached end
+local root = character:FindFirstChild("HumanoidRootPart")
+rootCache[character] = root
+return root
+end
 local function getTracker(player)
 if not velTrackers[player] then
 velTrackers[player] = { vel = Vector3.zero, accel = Vector3.zero, lastPos = nil, lastVel = Vector3.zero, lastT = tick() }
@@ -17863,7 +17872,7 @@ return scores
 end
 for _, otherPlayer in ipairs(Players:GetPlayers()) do
 if otherPlayer ~= localPlayer and otherPlayer.Character then
-local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+local otherRoot = getCharacterRoot(otherPlayer.Character)
 if otherRoot then
 local heldTool = otherPlayer.Character:FindFirstChildOfClass("Tool")
 local originPart = getHead(otherPlayer) or otherRoot
@@ -17897,7 +17906,7 @@ end
 local nearestPlayer, nearestDist = nil, math.huge
 for _, otherPlayer in ipairs(Players:GetPlayers()) do
 if otherPlayer ~= localPlayer and otherPlayer.Character then
-local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+local otherRoot = getCharacterRoot(otherPlayer.Character)
 if otherRoot then
 local dist = (rootPart.Position - otherRoot.Position).Magnitude
 if dist < nearestDist then
@@ -17940,7 +17949,7 @@ end
 local center = rootPart.Position
 local nearestPlr = nearestPlayerRoot()
 if nearestPlr and nearestPlr.Character then
-local nearestRoot = nearestPlr.Character:FindFirstChild("HumanoidRootPart")
+local nearestRoot = getCharacterRoot(nearestPlr.Character)
 if nearestRoot and (rootPart.Position - nearestRoot.Position).Magnitude <= orbitCfg.orbitLockDist then
 center = nearestRoot.Position
 end
@@ -18194,16 +18203,17 @@ local noiseT = tick() * velDesyncCfg.noiseScale
 noiseX = math.noise(noiseT, 0, 0) * magnitude * 0.5
 noiseZ = math.noise(0, noiseT, 0) * magnitude * 0.5
 end
-local velocities = {}
 local vectorCount = velDesyncCfg.multiVector and velDesyncCfg.vectorCount or 1
 for vecIndex = 1, vectorCount do
 local vecAngle = angle + (vecIndex - 1) * (2 * math.pi / vectorCount)
-table.insert(velocities, Vector3.new(math.cos(vecAngle) * magnitude * sign + noiseX, (math.random() - 0.5) * magnitude * 0.5, math.sin(vecAngle) * magnitude * sign + noiseZ))
+local velocity = Vector3.new(math.cos(vecAngle) * magnitude * sign + noiseX, (math.random() - 0.5) * magnitude * 0.5, math.sin(vecAngle) * magnitude * sign + noiseZ)
+writeProp(root, "AssemblyLinearVelocity", velocity)
+if type(sethiddenproperty) == "function" then
+pcall(sethiddenproperty, root, "AssemblyLinearVelocity", velocity)
+end
 end
 if velDesyncCfg.counterVel and desyncSavedVel then
-table.insert(velocities, -desyncSavedVel * 2)
-end
-for _, velocity in ipairs(velocities) do
+local velocity = -desyncSavedVel * 2
 writeProp(root, "AssemblyLinearVelocity", velocity)
 if type(sethiddenproperty) == "function" then
 pcall(sethiddenproperty, root, "AssemblyLinearVelocity", velocity)
@@ -59713,14 +59723,22 @@ end
 local function rageGlueTick()
 if next(rage._glues) == nil then return end
 local now = tick()
-for _, g in pairs(table.clone(rage._glues)) do
+local toRemove = nil
+for _, g in pairs(rage._glues) do
 local alive = g.part and g.part.Parent and g.root and g.root.Parent
 if not alive then
-rageGlueRestore(g)
+toRemove = toRemove or {}
+toRemove[#toRemove + 1] = g
 elseif g.refs <= 0 and g.expireAt and now >= g.expireAt then
-rageGlueRestore(g)
+toRemove = toRemove or {}
+toRemove[#toRemove + 1] = g
 elseif g.rel and not (rage.HubGlueActive and rage._glueBound == g.part) then
 rageSetCFrame(g.part, g.root.CFrame * g.rel)
+end
+end
+if toRemove then
+for _, g in ipairs(toRemove) do
+rageGlueRestore(g)
 end
 end
 end
